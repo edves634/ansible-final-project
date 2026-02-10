@@ -1,0 +1,166 @@
+---
+- name: Установка WordPress на Debian 12 (исправленная версия)
+  hosts: wordpress_server
+  become: yes
+  vars:
+    wp_db_name: "wordpress"
+    wp_db_user: "wpuser"
+    wp_db_password: "WpPass123!"
+    
+  tasks:
+    - name: Обновление apt cache
+      apt:
+        update_cache: yes
+        
+    - name: Установка необходимых пакетов
+      apt:
+        name:
+          - apache2
+          - mariadb-server
+          - mariadb-client
+          - php
+          - php-mysql
+          - php-curl
+          - php-gd
+          - php-mbstring
+          - php-xml
+          - libapache2-mod-php
+          - wget
+          - curl
+        state: present
+        
+    - name: Запуск Apache (в контейнере без systemd)
+      shell: |
+        # Проверяем, запущен ли Apache
+        if ! ps aux | grep -v grep | grep apache2; then
+          /usr/sbin/apache2ctl start
+        fi
+      args:
+        executable: /bin/bash
+        
+    - name: Запуск MariaDB (в контейнере без systemd)
+      shell: |
+        # Проверяем, запущен ли MariaDB
+        if ! ps aux | grep -v grep | grep mariadb; then
+          service mariadb start
+        fi
+      args:
+        executable: /bin/bash
+        
+    - name: Настройка MariaDB для WordPress
+      shell: |
+        mysql -u root <<EOF
+        CREATE DATABASE IF NOT EXISTS {{ wp_db_name }};
+        CREATE USER IF NOT EXISTS '{{ wp_db_user }}'@'localhost' IDENTIFIED BY '{{ wp_db_password }}';
+        GRANT ALL PRIVILEGES ON {{ wp_db_name }}.* TO '{{ wp_db_user }}'@'localhost';
+        FLUSH PRIVILEGES;
+        EOF
+      args:
+        executable: /bin/bash
+      register: mysql_result
+      changed_when: "'already exists' not in mysql_result.stdout"
+        
+    - name: Загрузка WordPress
+      get_url:
+        url: https://wordpress.org/latest.tar.gz
+        dest: /tmp/wordpress.tar.gz
+        
+    - name: Распаковка WordPress
+      unarchive:
+        src: /tmp/wordpress.tar.gz
+        dest: /var/www/html
+        remote_src: yes
+        creates: /var/www/html/wordpress
+        owner: www-data
+        group: www-data
+        
+    - name: Создание wp-config.php
+      copy:
+        dest: /var/www/html/wordpress/wp-config.php
+        content: |
+          <?php
+          define('DB_NAME', '{{ wp_db_name }}');
+          define('DB_USER', '{{ wp_db_user }}');
+          define('DB_PASSWORD', '{{ wp_db_password }}');
+          define('DB_HOST', 'localhost');
+          define('DB_CHARSET', 'utf8');
+          define('DB_COLLATE', '');
+          
+          $table_prefix = 'wp_';
+          
+          define('AUTH_KEY',         '{{ lookup("password", "/dev/null chars=ascii_letters,digits length=64") }}');
+          define('SECURE_AUTH_KEY',  '{{ lookup("password", "/dev/null chars=ascii_letters,digits length=64") }}');
+          define('LOGGED_IN_KEY',    '{{ lookup("password", "/dev/null chars=ascii_letters,digits length=64") }}');
+          define('NONCE_KEY',        '{{ lookup("password", "/dev/null chars=ascii_letters,digits length=64") }}');
+          define('AUTH_SALT',        '{{ lookup("password", "/dev/null chars=ascii_letters,digits length=64") }}');
+          define('SECURE_AUTH_SALT', '{{ lookup("password", "/dev/null chars=ascii_letters,digits length=64") }}');
+          define('LOGGED_IN_SALT',   '{{ lookup("password", "/dev/null chars=ascii_letters,digits length=64") }}');
+          define('NONCE_SALT',       '{{ lookup("password", "/dev/null chars=ascii_letters,digits length=64") }}');
+          
+          define('WP_DEBUG', false);
+          
+          if ( !defined('ABSPATH') )
+            define('ABSPATH', dirname(__FILE__) . '/');
+            
+          require_once(ABSPATH . 'wp-settings.php');
+        owner: www-data
+        group: www-data
+        mode: '0644'
+        
+    - name: Настройка правильной конфигурации Apache
+      copy:
+        dest: /etc/apache2/sites-available/000-default.conf
+        content: |
+          <VirtualHost *:80>
+              ServerAdmin webmaster@localhost
+              ServerName localhost
+              DocumentRoot /var/www/html/wordpress
+              
+              <Directory /var/www/html/wordpress>
+                  Options Indexes FollowSymLinks
+                  AllowOverride All
+                  Require all granted
+              </Directory>
+              
+              ErrorLog ${APACHE_LOG_DIR}/error.log
+              CustomLog ${APACHE_LOG_DIR}/access.log combined
+          </VirtualHost>
+        owner: root
+        group: root
+        mode: '0644'
+        
+    - name: Включение модуля rewrite
+      shell: a2enmod rewrite
+      args:
+        executable: /bin/bash
+        
+    - name: Проверка конфигурации Apache
+      command: apache2ctl configtest
+      register: config_test
+      changed_when: false
+        
+    - name: Перезагрузка Apache
+      shell: apache2ctl restart
+      args:
+        executable: /bin/bash
+      when: config_test.rc == 0
+        
+    - name: Настройка прав доступа
+      file:
+        path: /var/www/html/wordpress
+        state: directory
+        recurse: yes
+        owner: www-data
+        group: www-data
+        
+    - name: Финальная проверка
+      shell: |
+        echo "Проверка установки WordPress:"
+        curl -s http://localhost | grep -i "wordpress\|WordPress" | head -3 || echo "WordPress не обнаружен"
+      args:
+        executable: /bin/bash
+      register: wp_check
+        
+    - name: Вывод результата проверки
+      debug:
+        msg: "{{ wp_check.stdout }}"

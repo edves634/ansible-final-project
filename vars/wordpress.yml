@@ -1,0 +1,25 @@
+---
+# Настройки базы данных
+wp_db_name: "wordpress"
+wp_db_user: "wpuser"
+wp_db_password: "WpSecurePass123!"
+wp_db_host: "localhost"
+
+# WordPress настройки
+wp_table_prefix: "wp_"
+wp_debug: false
+wp_home: "http://localhost"
+wp_siteurl: "http://localhost"
+
+# URL для загрузки WordPress
+wp_download_url: "https://wordpress.org/latest.tar.gz"
+
+# Случайные ключи безопасности
+wp_auth_key: "{{ lookup('password', '/dev/null chars=ascii_letters,digits length=64') }}"
+wp_secure_auth_key: "{{ lookup('password', '/dev/null chars=ascii_letters,digits length=64') }}"
+wp_logged_in_key: "{{ lookup('password', '/dev/null chars=ascii_letters,digits length=64') }}"
+wp_nonce_key: "{{ lookup('password', '/dev/null chars=ascii_letters,digits length=64') }}"
+wp_auth_salt: "{{ lookup('password', '/dev/null chars=ascii_letters,digits length=64') }}"
+wp_secure_auth_salt: "{{ lookup('password', '/dev/null chars=ascii_letters,digits length=64') }}"
+wp_logged_in_salt: "{{ lookup('password', '/dev/null chars=ascii_letters,digits length=64') }}"
+wp_nonce_salt: "{{ lookup('password', '/dev/null chars=ascii_letters,digits length=64') }}"

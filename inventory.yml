@@ -1,0 +1,6 @@
+all:
+  hosts:
+    wordpress_server:
+      ansible_host: debian-ansible-target
+      ansible_connection: docker
+      ansible_user: root

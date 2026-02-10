@@ -1,0 +1,181 @@
+---
+- name: Установка WordPress на Debian 12
+  hosts: all
+  become: yes
+  gather_facts: yes
+
+  tasks:
+    - name: Обновление кэша пакетов
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Установка Apache
+      apt:
+        name: apache2
+        state: present
+
+    - name: Установка MariaDB Server
+      apt:
+        name: mariadb-server
+        state: present
+
+    - name: Установка PHP и необходимых модулей
+      apt:
+        name:
+          - php
+          - php-cli
+          - php-fpm
+          - php-mysql
+          - php-curl
+          - php-gd
+          - php-mbstring
+          - php-xml
+          - php-xmlrpc
+          - php-soap
+          - php-intl
+          - php-zip
+          - php-json
+          - libapache2-mod-php
+        state: present
+
+    - name: Запуск и включение Apache
+      systemd:
+        name: apache2
+        state: started
+        enabled: yes
+
+    - name: Запуск и включение MariaDB
+      systemd:
+        name: mariadb
+        state: started
+        enabled: yes
+
+    - name: Настройка безопасности MariaDB
+      shell: |
+        mysql -e "ALTER USER 'root'@'localhost' IDENTIFIED BY '{{ mysql_root_password }}';"
+        mysql -e "DELETE FROM mysql.user WHERE User='';"
+        mysql -e "DELETE FROM mysql.user WHERE User='root' AND Host NOT IN ('localhost', '127.0.0.1', '::1');"
+        mysql -e "DROP DATABASE IF EXISTS test;"
+        mysql -e "DELETE FROM mysql.db WHERE Db='test' OR Db='test\\_%';"
+        mysql -e "FLUSH PRIVILEGES;"
+      args:
+        executable: /bin/bash
+      no_log: true
+
+    - name: Создание базы данных для WordPress
+      mysql_db:
+        name: "{{ mysql_db_name }}"
+        state: present
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+
+    - name: Создание пользователя базы данных
+      mysql_user:
+        name: "{{ mysql_db_user }}"
+        password: "{{ mysql_db_password }}"
+        priv: "{{ mysql_db_name }}.*:ALL"
+        state: present
+        login_user: root
+        login_password: "{{ mysql_root_password }}"
+
+    - name: Скачивание WordPress
+      get_url:
+        url: "https://wordpress.org/latest.tar.gz"
+        dest: /tmp/wordpress.tar.gz
+
+    - name: Распаковка WordPress
+      unarchive:
+        src: /tmp/wordpress.tar.gz
+        dest: /var/www/html
+        remote_src: yes
+        creates: /var/www/html/wordpress
+        owner: www-data
+        group: www-data
+
+    - name: Настройка прав доступа
+      file:
+        path: /var/www/html/wordpress
+        owner: www-data
+        group: www-data
+        recurse: yes
+        mode: '0755'
+
+    - name: Копирование конфигурационного файла WordPress
+      copy:
+        src: /var/www/html/wordpress/wp-config-sample.php
+        dest: /var/www/html/wordpress/wp-config.php
+        owner: www-data
+        group: www-data
+        mode: '0644'
+
+    - name: Настройка параметров базы данных в WordPress
+      replace:
+        path: /var/www/html/wordpress/wp-config.php
+        regexp: "{{ item.regex }}"
+        replace: "{{ item.replace }}"
+      loop:
+        - { regex: 'database_name_here', replace: "{{ mysql_db_name }}" }
+        - { regex: 'username_here', replace: "{{ mysql_db_user }}" }
+        - { regex: 'password_here', replace: "{{ mysql_db_password }}" }
+
+    - name: Включение модуля rewrite в Apache
+      apache2_module:
+        name: rewrite
+        state: present
+
+    - name: Перезапуск Apache
+      systemd:
+        name: apache2
+        state: restarted
+
+    - name: Создание тестовой страницы PHP
+      copy:
+        dest: /var/www/html/phpinfo.php
+        content: "<?php phpinfo(); ?>"
+        owner: www-data
+        group: www-data
+        mode: '0644'
+
+    - name: Создание простой HTML страницы для проверки
+      copy:
+        dest: /var/www/html/index.html
+        content: |
+          <!DOCTYPE html>
+          <html>
+          <head>
+              <title>WordPress установлен через Ansible</title>
+          </head>
+          <body>
+              <h1>WordPress успешно установлен!</h1>
+              <p>С помощью Ansible на Debian 12 в Docker контейнере</p>
+              <ul>
+                  <li><a href="/wordpress">WordPress</a></li>
+                  <li><a href="/phpinfo.php">Информация о PHP</a></li>
+              </ul>
+          </body>
+          </html>
+        owner: www-data
+        group: www-data
+        mode: '0644'
+
+    - name: Вывод информации об успешной установке
+      debug:
+        msg: |
+          ============================================
+          WORDPRESS УСТАНОВЛЕН УСПЕШНО!
+          ============================================
+          Доступ по адресам:
+          - Главная страница: http://localhost:8080/
+          - WordPress: http://localhost:8080/wordpress/
+          - PHP информация: http://localhost:8080/phpinfo.php
+          
+          Данные базы данных:
+          - База данных: {{ mysql_db_name }}
+          - Пользователь: {{ mysql_db_user }}
+          - Пароль: {{ mysql_db_password }}
+          - Пароль root MySQL: {{ mysql_root_password }}
+          
+          Для проверки:
+          docker exec debian-ansible-target systemctl status apache2 mariadb
+          ============================================

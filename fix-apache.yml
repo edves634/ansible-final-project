@@ -1,0 +1,66 @@
+---
+- name: Исправление конфигурации Apache
+  hosts: wordpress_server
+  become: yes
+  
+  tasks:
+    - name: Проверяем текущую конфигурацию
+      command: apache2ctl configtest
+      register: apache_config_test
+      ignore_errors: yes
+      
+    - name: Показываем текущую конфигурацию
+      debug:
+        msg: "{{ apache_config_test.stdout_lines }}"
+      when: apache_config_test.stdout is defined
+        
+    - name: Полностью переписываем конфигурацию Apache для WordPress
+      copy:
+        dest: /etc/apache2/sites-available/000-default.conf
+        content: |
+          <VirtualHost *:80>
+              ServerAdmin webmaster@localhost
+              ServerName localhost
+              DocumentRoot /var/www/html/wordpress
+              
+              <Directory /var/www/html/wordpress>
+                  Options Indexes FollowSymLinks
+                  AllowOverride All
+                  Require all granted
+              </Directory>
+              
+              ErrorLog ${APACHE_LOG_DIR}/error.log
+              CustomLog ${APACHE_LOG_DIR}/access.log combined
+          </VirtualHost>
+        owner: root
+        group: root
+        mode: '0644'
+        
+    - name: Проверяем новую конфигурацию
+      command: apache2ctl configtest
+      register: new_config_test
+        
+    - name: Показываем результат проверки
+      debug:
+        msg: "Новая конфигурация: {{ new_config_test.stdout }}"
+        
+    - name: Включение модуля rewrite
+      shell: a2enmod rewrite
+      args:
+        executable: /bin/bash
+        
+    - name: Перезагрузка Apache
+      shell: apache2ctl graceful
+      args:
+        executable: /bin/bash
+      when: new_config_test.rc == 0
+        
+    - name: Проверяем статус Apache
+      shell: ps aux | grep apache | grep -v grep || echo "Apache не запущен"
+      args:
+        executable: /bin/bash
+      register: apache_status
+        
+    - name: Показываем статус Apache
+      debug:
+        msg: "Статус Apache: {{ apache_status.stdout }}"

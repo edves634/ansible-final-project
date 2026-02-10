@@ -1,0 +1,141 @@
+---
+- name: Установка WordPress в контейнере Debian
+  hosts: wordpress_server
+  become: yes
+  vars:
+    wp_db_name: "wordpress"
+    wp_db_user: "wpuser"
+    wp_db_password: "WpPass123!"
+    
+  tasks:
+    - name: Обновление apt cache
+      apt:
+        update_cache: yes
+        
+    - name: Установка необходимых пакетов
+      apt:
+        name:
+          - apache2
+          - mariadb-server
+          - mariadb-client
+          - php
+          - php-mysql
+          - php-curl
+          - php-gd
+          - php-mbstring
+          - php-xml
+          - libapache2-mod-php
+          - wget
+          - curl
+        state: present
+        
+    - name: Запуск Apache (в контейнере без systemd)
+      shell: |
+        # Проверяем, запущен ли Apache
+        if ! ps aux | grep -v grep | grep apache2; then
+          /usr/sbin/apache2ctl start
+        fi
+      args:
+        executable: /bin/bash
+        
+    - name: Запуск MariaDB (в контейнере без systemd)
+      shell: |
+        # Проверяем, запущен ли MariaDB
+        if ! ps aux | grep -v grep | grep mariadb; then
+          service mariadb start
+        fi
+      args:
+        executable: /bin/bash
+        
+    - name: Настройка MariaDB для WordPress
+      shell: |
+        mysql -u root <<EOF
+        CREATE DATABASE IF NOT EXISTS {{ wp_db_name }};
+        CREATE USER IF NOT EXISTS '{{ wp_db_user }}'@'localhost' IDENTIFIED BY '{{ wp_db_password }}';
+        GRANT ALL PRIVILEGES ON {{ wp_db_name }}.* TO '{{ wp_db_user }}'@'localhost';
+        FLUSH PRIVILEGES;
+        EOF
+      args:
+        executable: /bin/bash
+      register: mysql_result
+      changed_when: "'already exists' not in mysql_result.stdout"
+        
+    - name: Загрузка WordPress
+      get_url:
+        url: https://wordpress.org/latest.tar.gz
+        dest: /tmp/wordpress.tar.gz
+        
+    - name: Распаковка WordPress
+      unarchive:
+        src: /tmp/wordpress.tar.gz
+        dest: /var/www/html
+        remote_src: yes
+        creates: /var/www/html/wordpress
+        owner: www-data
+        group: www-data
+        
+    - name: Создание wp-config.php
+      copy:
+        dest: /var/www/html/wordpress/wp-config.php
+        content: |
+          <?php
+          define('DB_NAME', '{{ wp_db_name }}');
+          define('DB_USER', '{{ wp_db_user }}');
+          define('DB_PASSWORD', '{{ wp_db_password }}');
+          define('DB_HOST', 'localhost');
+          define('DB_CHARSET', 'utf8');
+          define('DB_COLLATE', '');
+          
+          $table_prefix = 'wp_';
+          
+          define('AUTH_KEY',         '{{ lookup("password", "/dev/null chars=ascii_letters,digits length=64") }}');
+          define('SECURE_AUTH_KEY',  '{{ lookup("password", "/dev/null chars=ascii_letters,digits length=64") }}');
+          define('LOGGED_IN_KEY',    '{{ lookup("password", "/dev/null chars=ascii_letters,digits length=64") }}');
+          define('NONCE_KEY',        '{{ lookup("password", "/dev/null chars=ascii_letters,digits length=64") }}');
+          define('AUTH_SALT',        '{{ lookup("password", "/dev/null chars=ascii_letters,digits length=64") }}');
+          define('SECURE_AUTH_SALT', '{{ lookup("password", "/dev/null chars=ascii_letters,digits length=64") }}');
+          define('LOGGED_IN_SALT',   '{{ lookup("password", "/dev/null chars=ascii_letters,digits length=64") }}');
+          define('NONCE_SALT',       '{{ lookup("password", "/dev/null chars=ascii_letters,digits length=64") }}');
+          
+          define('WP_DEBUG', false);
+          
+          if ( !defined('ABSPATH') )
+            define('ABSPATH', dirname(__FILE__) . '/');
+            
+          require_once(ABSPATH . 'wp-settings.php');
+        owner: www-data
+        group: www-data
+        mode: '0644'
+        
+    - name: Настройка Apache для WordPress
+      lineinfile:
+        path: /etc/apache2/sites-available/000-default.conf
+        regexp: '^\s*DocumentRoot\s+/var/www/html'
+        line: '        DocumentRoot /var/www/html/wordpress'
+        
+    - name: Добавление AllowOverride All для WordPress
+      lineinfile:
+        path: /etc/apache2/sites-available/000-default.conf
+        insertafter: '<Directory /var/www/html>'
+        line: '        AllowOverride All'
+        
+    - name: Включение модуля rewrite
+      shell: a2enmod rewrite && apache2ctl restart
+      args:
+        executable: /bin/bash
+        
+    - name: Настройка прав доступа
+      file:
+        path: /var/www/html/wordpress
+        state: directory
+        recurse: yes
+        owner: www-data
+        group: www-data
+        
+    - name: Проверка работы Apache
+      shell: |
+        apache2ctl configtest
+        echo "Apache status:"
+        ps aux | grep apache | grep -v grep || echo "Apache not running"
+      args:
+        executable: /bin/bash

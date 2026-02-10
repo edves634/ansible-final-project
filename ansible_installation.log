@@ -1,0 +1,15 @@
+
+PLAY [Установка WordPress на Debian 12] ****************************************
+
+TASK [Gathering Facts] *********************************************************
+ok: [debian-server]
+
+TASK [Обновление кэша пакетов] *************************************************
+ok: [debian-server]
+
+TASK [Установка Apache] ********************************************************
+fatal: [debian-server]: FAILED! => {"changed": false, "msg": "No package matching 'apache2' is available"}
+
+PLAY RECAP *********************************************************************
+debian-server              : ok=2    changed=0    unreachable=0    failed=1    skipped=0    rescued=0    ignored=0   
+
