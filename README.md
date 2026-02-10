@@ -59,7 +59,7 @@ ansible-final-project/
 ├── templates/wp-config.php.j2   # Шаблон конфигурации WordPress
 ├── docker-compose.yml           # Конфигурация Docker Compose
 ├── Dockerfile                   # Docker образ
-└── logs/ansible-execution.log   # Логи выполнения playbook
+
 ```
 
 ## Инструкция по запуску
@@ -96,8 +96,4 @@ ansible-playbook -i inventory.yml install-wordpress.yml
 2. **Отсутствие systemd в контейнере**: Управление службами через shell-команды
 3. **Конфигурация Apache**: Исправлена синтаксическая ошибка в конфигурационном файле
 
-## Автор
-[Ваше имя]
 
-## Лицензия
-MIT License
