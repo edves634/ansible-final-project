@@ -1,0 +1,24 @@
+# Backup files
+*.backup
+*.bak
+
+# Log files
+*.log
+logs/
+
+# Temporary files
+*.tmp
+*.temp
+
+# Sensitive data
+*.pem
+*.key
+secrets.yml
+
+# Ansible retry files
+*.retry
+
+# IDE files
+.vscode/
+.idea/
+*.swp
